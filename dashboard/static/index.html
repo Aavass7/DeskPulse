@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DeskPulse — Desktop Productivity & Activity Tracker</title>
+  <link rel="stylesheet" href="css/style.css?v=1.5" />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+</head>
+<body>
+  <div class="app-container">
+    <!-- TOP NAVBAR -->
+    <header class="navbar">
+      <div class="brand">
+        <div class="logo-icon">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <span class="brand-name">DeskPulse</span>
+          <span class="brand-tag">Ultra-Low RAM Tracker</span>
+        </div>
+      </div>
+
+      <div class="live-status-pill" id="liveStatusPill">
+        <span class="pulse-dot"></span>
+        <span id="liveStatusText">Monitoring active window...</span>
+      </div>
+
+      <div class="nav-actions">
+        <div class="date-selector">
+          <button class="btn btn-secondary btn-sm" id="prevDayBtn" title="Previous Day">◀</button>
+          <input type="date" id="datePicker" />
+          <button class="btn btn-secondary btn-sm" id="nextDayBtn" title="Next Day">▶</button>
+          <button class="btn btn-secondary btn-sm" id="todayBtn">Today</button>
+          <span class="past-badge" id="pastDateBadge" style="display: none;">Past Report</span>
+        </div>
+        <button class="btn btn-secondary btn-sm" id="pauseBtn">
+          <span id="pauseIcon">⏸</span> <span id="pauseText">Pause</span>
+        </button>
+        <button class="btn btn-primary btn-sm" id="rulesModalBtn">
+          ⚙ Rules
+        </button>
+      </div>
+    </header>
+
+    <!-- LIVE ACTIVE CARD -->
+    <section class="current-activity-banner" id="currentBanner">
+      <div class="live-indicator">CURRENTLY ACTIVE</div>
+      <div class="current-info">
+        <div class="current-app" id="currentAppName">Initializing...</div>
+        <div class="current-title" id="currentWindowTitle">—</div>
+      </div>
+      <div class="current-meta">
+        <span class="badge" id="currentCategoryBadge">Neutral</span>
+        <div class="idle-timer" id="currentIdleText">Active now</div>
+      </div>
+    </section>
+
+    <!-- METRICS GRID -->
+    <section class="metrics-grid">
+      <!-- Productivity Pulse Score -->
+      <div class="card metric-card score-card">
+        <div class="score-ring-container">
+          <svg class="score-ring" width="130" height="130">
+            <circle class="score-ring-bg" stroke-width="9" cx="65" cy="65" r="54" />
+            <circle class="score-ring-progress" id="scoreRingProgress" stroke-width="9" cx="65" cy="65" r="54" />
+          </svg>
+          <div class="score-inner">
+            <span class="score-value" id="scoreValue">0%</span>
+            <span class="score-label">Pulse</span>
+          </div>
+        </div>
+        <div class="score-details">
+          <div class="metric-title">Productivity Score</div>
+          <div class="metric-desc" id="scoreVerdict">Analyzing activity...</div>
+        </div>
+      </div>
+
+      <!-- Total Desk Time -->
+      <div class="card metric-card">
+        <div class="card-icon blue">⏱</div>
+        <div class="card-content">
+          <div class="metric-label">Total Desk Time</div>
+          <div class="metric-num" id="totalTime">0h 00m</div>
+          <div class="metric-sub" id="activeTimeSub">Active: 0h 00m</div>
+        </div>
+      </div>
+
+      <!-- Productive Time -->
+      <div class="card metric-card">
+        <div class="card-icon green">🎯</div>
+        <div class="card-content">
+          <div class="metric-label">Productive Time</div>
+          <div class="metric-num green-text" id="productiveTime">0h 00m</div>
+          <div class="metric-sub" id="productivePercent">0% of day</div>
+        </div>
+      </div>
+
+      <!-- Distracting Time -->
+      <div class="card metric-card">
+        <div class="card-icon red">🎮</div>
+        <div class="card-content">
+          <div class="metric-label">Distracting Time</div>
+          <div class="metric-num red-text" id="distractingTime">0h 00m</div>
+          <div class="metric-sub" id="distractingPercent">0% of day</div>
+        </div>
+      </div>
+
+      <!-- Neutral & Idle Time -->
+      <div class="card metric-card">
+        <div class="card-icon amber">☕</div>
+        <div class="card-content">
+          <div class="metric-label">Neutral / Idle Time</div>
+          <div class="metric-num amber-text" id="neutralTime">0h 00m</div>
+          <div class="metric-sub" id="afkTimeSub">Away: 0h 00m</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- DAY VISUAL TIMELINE STRIP -->
+    <section class="card timeline-strip-section">
+      <div class="section-header">
+        <div class="section-title">Day Overview Timeline (00:00 - 24:00)</div>
+        <div class="legend">
+          <span class="legend-item"><span class="dot productive-dot"></span> Productive</span>
+          <span class="legend-item"><span class="dot neutral-dot"></span> Neutral</span>
+          <span class="legend-item"><span class="dot distracting-dot"></span> Distracting</span>
+          <span class="legend-item"><span class="dot afk-dot"></span> Away / Idle</span>
+        </div>
+      </div>
+      <div class="timeline-bar-container" id="timelineBarContainer">
+        <!-- Segments inserted dynamically by JS -->
+      </div>
+      <div class="timeline-ticks">
+        <span>12 AM</span>
+        <span>3 AM</span>
+        <span>6 AM</span>
+        <span>9 AM</span>
+        <span>12 PM</span>
+        <span>3 PM</span>
+        <span>6 PM</span>
+        <span>9 PM</span>
+        <span>12 AM</span>
+      </div>
+    </section>
+
+    <!-- TWO-COLUMN ANALYTICS ROW -->
+    <div class="dashboard-split">
+      <!-- Top Applications -->
+      <section class="card split-card">
+        <div class="section-header">
+          <div class="section-title">Top Applications</div>
+          <span class="section-subtitle">Ranked by duration</span>
+        </div>
+        <div class="apps-list" id="appsList">
+          <div class="empty-state">No app activity recorded yet today.</div>
+        </div>
+      </section>
+
+      <!-- Hourly Productivity Pattern -->
+      <section class="card split-card">
+        <div class="section-header">
+          <div class="section-title">Hourly Productivity Breakdown</div>
+          <span class="section-subtitle">Focus trends across 24h</span>
+        </div>
+        <div class="hourly-chart" id="hourlyChart">
+          <!-- 24 hourly bars generated by JS -->
+        </div>
+      </section>
+    </div>
+
+    <!-- DETAILED CHRONOLOGICAL ACTIVITY LOG -->
+    <section class="card session-log-section">
+      <div class="section-header">
+        <div>
+          <div class="section-title">Detailed Activity Log</div>
+          <span class="section-subtitle">Chronological record: "From what time to how long each software was used"</span>
+        </div>
+        <div class="filter-controls">
+          <input type="text" id="logSearchInput" placeholder="Search app or window title..." />
+          <select id="categoryFilter">
+            <option value="all">All Categories</option>
+            <option value="productive">Productive Only</option>
+            <option value="distracting">Distracting Only</option>
+            <option value="neutral">Neutral Only</option>
+            <option value="afk">Away / Idle</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="table-container">
+        <table class="session-table">
+          <thead>
+            <tr>
+              <th>Time Range (From – To)</th>
+              <th>Duration</th>
+              <th>Application</th>
+              <th>Specific File / Tab Detail</th>
+              <th>Category</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody id="sessionTableBody">
+            <tr>
+              <td colspan="6" class="table-empty">Loading sessions...</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- FOOTER -->
+    <footer class="footer">
+      <div class="footer-left">
+        DeskPulse v1.0 • Ultra-Lightweight Desktop Tracker • Minimal RAM & Storage
+      </div>
+      <div class="footer-right">
+        Auto-refreshes live every 3s • Local & Private SQLite Storage
+      </div>
+    </footer>
+  </div>
+
+  <!-- RULES MODAL -->
+  <div class="modal-overlay" id="rulesModal">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3>Productivity Rules & Classification</h3>
+        <button class="modal-close" id="closeRulesBtn">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-desc">
+          Define whether an application or browser window is classified as <strong>Productive</strong>, <strong>Neutral</strong>, or <strong>Distracting</strong>.
+        </p>
+
+        <!-- ADD RULE FORM -->
+        <form id="addRuleForm" class="add-rule-form">
+          <div class="form-group">
+            <label>Rule Type</label>
+            <select id="newRuleType">
+              <option value="app">Application Executable (e.g. code.exe)</option>
+              <option value="title_contains">Window Title Contains (e.g. youtube)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Pattern / Name</label>
+            <input type="text" id="newRulePattern" placeholder="e.g. spotify.exe or leetcode" required />
+          </div>
+          <div class="form-group">
+            <label>Category</label>
+            <select id="newRuleCategory">
+              <option value="productive">Productive</option>
+              <option value="neutral">Neutral</option>
+              <option value="distracting">Distracting</option>
+            </select>
+          </div>
+          <button type="submit" class="btn btn-primary">Add Rule</button>
+        </form>
+
+        <div class="rules-table-wrapper">
+          <table class="rules-table">
+            <thead>
+              <tr>
+                <th>Type</th>
+                <th>Pattern</th>
+                <th>Category</th>
+                <th>Delete</th>
+              </tr>
+            </thead>
+            <tbody id="rulesTableBody">
+              <!-- Rendered dynamically -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" id="reclassifyBtn">Reclassify All Past Activities</button>
+        <button class="btn btn-primary" id="doneRulesBtn">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/app.js?v=1.5"></script>
+</body>
+</html>

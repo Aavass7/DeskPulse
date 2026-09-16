@@ -1,0 +1,34 @@
+# DeskPulse Local Database & WAL files (Private User Data)
+*.db
+*.db-wal
+*.db-shm
+deskpulse.db*
+
+# Python cache & bytecode
+__pycache__/
+*.py[cod]
+*.class
+*.so
+.Python
+
+# Virtual environments
+venv/
+env/
+.venv/
+
+# IDE & Editor files
+.vscode/
+.idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.swp
+*~
+
+# Operating System files
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+.DS_Store
