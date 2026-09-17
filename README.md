@@ -32,6 +32,10 @@ wscript.exe run_silent.vbs
 ```
 This runs DeskPulse completely hidden in the background, only visible in the Windows system tray.
 
+### 3. Run Automatically on Windows Startup
+- **Enable**: Double-click `enable_autostart.bat`. DeskPulse will automatically launch in the background whenever you log in or turn on your PC.
+- **Disable**: Double-click `disable_autostart.bat` anytime to remove DeskPulse from Windows startup.
+
 ---
 
 ## 📊 Features & How It Works
