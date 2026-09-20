@@ -10,6 +10,7 @@ from tracker.win32_monitor import get_foreground_window_info, get_idle_duration_
 from tracker.database import Database
 from tracker.classifier import Classifier
 from tracker.detail_parser import parse_activity_detail
+from tracker.system_info import get_computer_name, get_username
 
 
 class TrackerService:
@@ -20,6 +21,8 @@ class TrackerService:
         self._thread = None
         self.is_paused = False
         self.afk_timeout_seconds = float(self.db.get_setting("afk_timeout_seconds", "180"))
+        self.computer_name = get_computer_name()
+        self.user_name = get_username()
 
         # Current live state
         self.current_state = {
@@ -32,6 +35,8 @@ class TrackerService:
             "is_afk": False,
             "idle_seconds": 0.0,
             "is_paused": False,
+            "computer_name": self.computer_name,
+            "user_name": self.user_name,
             "tracking_since": datetime.now().isoformat()
         }
 
@@ -117,6 +122,8 @@ class TrackerService:
                         "is_afk": is_afk,
                         "idle_seconds": round(idle_sec, 1),
                         "is_paused": self.is_paused,
+                        "computer_name": self.computer_name,
+                        "user_name": self.user_name,
                         "last_tick": datetime.now().isoformat()
                     }
 
@@ -130,7 +137,9 @@ class TrackerService:
                         tick_seconds=tick_interval,
                         detail_type=detail_type,
                         detail_name=detail_name,
-                        site_or_project=site_or_project
+                        site_or_project=site_or_project,
+                        computer_name=self.computer_name,
+                        user_name=self.user_name
                     )
 
                 except Exception as ex:

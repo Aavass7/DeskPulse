@@ -102,7 +102,9 @@ class Database:
                     date TEXT NOT NULL,
                     detail_type TEXT DEFAULT 'window',
                     detail_name TEXT DEFAULT '',
-                    site_or_project TEXT DEFAULT ''
+                    site_or_project TEXT DEFAULT '',
+                    computer_name TEXT DEFAULT '',
+                    user_name TEXT DEFAULT ''
                 );
             """)
 
@@ -115,6 +117,20 @@ class Database:
                 conn.execute("ALTER TABLE activities ADD COLUMN detail_name TEXT DEFAULT '';")
             if "site_or_project" not in columns:
                 conn.execute("ALTER TABLE activities ADD COLUMN site_or_project TEXT DEFAULT '';")
+            if "computer_name" not in columns:
+                conn.execute("ALTER TABLE activities ADD COLUMN computer_name TEXT DEFAULT '';")
+            if "user_name" not in columns:
+                conn.execute("ALTER TABLE activities ADD COLUMN user_name TEXT DEFAULT '';")
+
+            # Backfill existing activities with empty computer_name to current machine identity
+            try:
+                from tracker.system_info import get_computer_name, get_username
+                default_pc = get_computer_name()
+                default_user = get_username()
+                conn.execute("UPDATE activities SET computer_name = ? WHERE computer_name IS NULL OR computer_name = '';", (default_pc,))
+                conn.execute("UPDATE activities SET user_name = ? WHERE user_name IS NULL OR user_name = '';", (default_user,))
+            except Exception:
+                pass
 
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS rules (
@@ -137,6 +153,8 @@ class Database:
             conn.execute("CREATE INDEX IF NOT EXISTS idx_activities_date ON activities(date);")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_activities_app ON activities(app_name);")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_activities_category ON activities(category);")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_activities_computer ON activities(computer_name);")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_activities_date_computer ON activities(date, computer_name);")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_rules_type ON rules(rule_type);")
 
             # Seed default rules if empty
@@ -188,13 +206,27 @@ class Database:
             conn.execute("UPDATE rules SET category = ? WHERE id = ?;", (category.lower(), rule_id))
             conn.commit()
 
-    def record_activity_tick(self, app_name: str, app_path: str, window_title: str, is_afk: bool, category: str, tick_seconds: float = 1.0, detail_type: str = "window", detail_name: str = "", site_or_project: str = ""):
+    def record_activity_tick(self, app_name: str, app_path: str, window_title: str, is_afk: bool, category: str, tick_seconds: float = 1.0, detail_type: str = "window", detail_name: str = "", site_or_project: str = "", computer_name: str = "", user_name: str = ""):
         """
         Efficient continuous logging:
-        If the last recorded activity matches the current app, detail (file/tab), and AFK status,
+        If the last recorded activity for this specific computer matches the current app, detail (file/tab), and AFK status,
         and ended within the last 5 seconds, simply extends the duration and end_time.
         Otherwise, inserts a new activity row.
         """
+        if not computer_name:
+            try:
+                from tracker.system_info import get_computer_name
+                computer_name = get_computer_name()
+            except Exception:
+                computer_name = "Unknown-PC"
+
+        if not user_name:
+            try:
+                from tracker.system_info import get_username
+                user_name = get_username()
+            except Exception:
+                user_name = "Unknown-User"
+
         now = datetime.now()
         now_iso = now.isoformat(timespec="seconds")
         today_str = now.strftime("%Y-%m-%d")
@@ -202,7 +234,8 @@ class Database:
 
         with self._get_connection() as conn:
             last_row = conn.execute(
-                "SELECT id, app_name, window_title, detail_name, end_time, duration_seconds, is_afk FROM activities ORDER BY id DESC LIMIT 1;"
+                "SELECT id, app_name, window_title, detail_name, end_time, duration_seconds, is_afk, computer_name FROM activities WHERE computer_name = ? ORDER BY id DESC LIMIT 1;",
+                (computer_name,)
             ).fetchone()
 
             if last_row and (
@@ -220,71 +253,113 @@ class Database:
                 if diff <= 6.0:
                     new_duration = last_row["duration_seconds"] + tick_seconds
                     conn.execute(
-                        "UPDATE activities SET end_time = ?, duration_seconds = ?, category = ?, window_title = ? WHERE id = ?;",
-                        (now_iso, new_duration, category, window_title, last_row["id"])
+                        "UPDATE activities SET end_time = ?, duration_seconds = ?, category = ?, window_title = ?, user_name = ? WHERE id = ?;",
+                        (now_iso, new_duration, category, window_title, user_name, last_row["id"])
                     )
                     conn.commit()
                     return last_row["id"]
 
             # Otherwise, insert new session
             cursor = conn.execute("""
-                INSERT INTO activities (app_name, app_path, window_title, start_time, end_time, duration_seconds, is_afk, category, date, detail_type, detail_name, site_or_project)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
-            """, (app_name, app_path, window_title, now_iso, now_iso, tick_seconds, is_afk_int, category, today_str, detail_type, detail_name, site_or_project))
+                INSERT INTO activities (app_name, app_path, window_title, start_time, end_time, duration_seconds, is_afk, category, date, detail_type, detail_name, site_or_project, computer_name, user_name)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+            """, (app_name, app_path, window_title, now_iso, now_iso, tick_seconds, is_afk_int, category, today_str, detail_type, detail_name, site_or_project, computer_name, user_name))
             conn.commit()
             return cursor.lastrowid
 
-    def get_timeline(self, target_date: str = None):
+    def get_computers(self):
         """
-        Returns chronological list of activities for a given date with tab/file details.
+        Returns list of distinct computers that have logged activities.
         """
-        if not target_date:
-            target_date = date.today().isoformat()
-
         with self._get_connection() as conn:
             rows = conn.execute("""
-                SELECT id, app_name, window_title, start_time, end_time, duration_seconds, is_afk, category,
-                       detail_type, detail_name, site_or_project
-                FROM activities
-                WHERE date = ?
-                ORDER BY start_time ASC;
-            """, (target_date,)).fetchall()
-            return [dict(r) for r in rows]
-
-    def get_app_details(self, app_name: str, target_date: str = None):
-        """
-        Returns granular breakdown of all files or tabs used within a specific application on a given date.
-        """
-        if not target_date:
-            target_date = date.today().isoformat()
-
-        with self._get_connection() as conn:
-            rows = conn.execute("""
-                SELECT detail_name, detail_type, site_or_project, category,
+                SELECT computer_name, 
+                       MAX(user_name) as user_name,
+                       COUNT(id) as total_activities, 
                        SUM(duration_seconds) as total_seconds,
-                       COUNT(id) as session_count
+                       MIN(date) as first_seen_date,
+                       MAX(end_time) as last_seen
                 FROM activities
-                WHERE date = ? AND app_name = ? AND is_afk = 0 AND detail_name != ''
-                GROUP BY detail_name, detail_type, category
-                ORDER BY total_seconds DESC;
-            """, (target_date, app_name.lower())).fetchall()
+                WHERE computer_name IS NOT NULL AND computer_name != ''
+                GROUP BY computer_name
+                ORDER BY last_seen DESC;
+            """).fetchall()
             return [dict(r) for r in rows]
 
-    def get_day_summary(self, target_date: str = None):
+    def get_timeline(self, target_date: str = None, computer_name: str = None):
         """
-        Computes day metrics: total time, breakdown by category, productivity score, top apps, hourly activity.
+        Returns chronological list of activities for a given date with tab/file details,
+        optionally filtered by computer_name.
         """
         if not target_date:
             target_date = date.today().isoformat()
+
+        query = """
+            SELECT id, app_name, window_title, start_time, end_time, duration_seconds, is_afk, category,
+                   detail_type, detail_name, site_or_project, computer_name, user_name
+            FROM activities
+            WHERE date = ?
+        """
+        params = [target_date]
+        if computer_name:
+            query += " AND computer_name = ?"
+            params.append(computer_name)
+
+        query += " ORDER BY start_time ASC;"
+
+        with self._get_connection() as conn:
+            rows = conn.execute(query, tuple(params)).fetchall()
+            return [dict(r) for r in rows]
+
+    def get_app_details(self, app_name: str, target_date: str = None, computer_name: str = None):
+        """
+        Returns granular breakdown of all files or tabs used within a specific application on a given date,
+        optionally filtered by computer_name.
+        """
+        if not target_date:
+            target_date = date.today().isoformat()
+
+        query = """
+            SELECT detail_name, detail_type, site_or_project, category,
+                   SUM(duration_seconds) as total_seconds,
+                   COUNT(id) as session_count
+            FROM activities
+            WHERE date = ? AND app_name = ? AND is_afk = 0 AND detail_name != ''
+        """
+        params = [target_date, app_name.lower()]
+        if computer_name:
+            query += " AND computer_name = ?"
+            params.append(computer_name)
+
+        query += """
+            GROUP BY detail_name, detail_type, category
+            ORDER BY total_seconds DESC;
+        """
+
+        with self._get_connection() as conn:
+            rows = conn.execute(query, tuple(params)).fetchall()
+            return [dict(r) for r in rows]
+
+    def get_day_summary(self, target_date: str = None, computer_name: str = None):
+        """
+        Computes day metrics: total time, breakdown by category, productivity score, top apps, hourly activity,
+        optionally filtered by computer_name.
+        """
+        if not target_date:
+            target_date = date.today().isoformat()
+
+        comp_filter = " AND computer_name = ?" if computer_name else ""
+        comp_param = [computer_name] if computer_name else []
 
         with self._get_connection() as conn:
             # 1. Category Breakdown
-            cat_rows = conn.execute("""
+            cat_query = f"""
                 SELECT category, is_afk, SUM(duration_seconds) as total_seconds
                 FROM activities
-                WHERE date = ?
+                WHERE date = ? {comp_filter}
                 GROUP BY category, is_afk;
-            """, (target_date,)).fetchall()
+            """
+            cat_rows = conn.execute(cat_query, (target_date, *comp_param)).fetchall()
 
             total_seconds = 0.0
             productive_seconds = 0.0
@@ -318,19 +393,22 @@ class Database:
                 productivity_score = 0.0
 
             # 2. Top Apps (grouped by app_name with primary category)
-            app_rows = conn.execute("""
+            subquery_comp = " AND a2.computer_name = ?" if computer_name else ""
+            app_query = f"""
                 SELECT app_name, 
                        SUM(duration_seconds) as total_seconds, 
                        COUNT(id) as session_count,
                        (SELECT a2.category FROM activities a2 
-                        WHERE a2.date = ? AND a2.app_name = activities.app_name AND a2.is_afk = 0 
+                        WHERE a2.date = ? {subquery_comp} AND a2.app_name = activities.app_name AND a2.is_afk = 0 
                         GROUP BY a2.category ORDER BY SUM(a2.duration_seconds) DESC LIMIT 1) as primary_category
                 FROM activities
-                WHERE date = ? AND is_afk = 0
+                WHERE date = ? AND is_afk = 0 {comp_filter}
                 GROUP BY app_name
                 ORDER BY total_seconds DESC
                 LIMIT 15;
-            """, (target_date, target_date)).fetchall()
+            """
+            params = [target_date, *comp_param, target_date, *comp_param]
+            app_rows = conn.execute(app_query, tuple(params)).fetchall()
 
             top_apps = []
             for r in app_rows:
@@ -342,12 +420,12 @@ class Database:
                 })
 
             # 3. Hourly Breakdown (00 to 23 hours)
-            # Fetch all activities with start/end to project into 24-hour buckets
-            act_rows = conn.execute("""
+            hourly_query = f"""
                 SELECT start_time, duration_seconds, category, is_afk
                 FROM activities
-                WHERE date = ?;
-            """, (target_date,)).fetchall()
+                WHERE date = ? {comp_filter};
+            """
+            act_rows = conn.execute(hourly_query, (target_date, *comp_param)).fetchall()
 
             hourly = [{"hour": h, "productive": 0.0, "neutral": 0.0, "distracting": 0.0, "afk": 0.0} for h in range(24)]
             for r in act_rows:
@@ -374,6 +452,7 @@ class Database:
 
             return {
                 "date": target_date,
+                "computer_name": computer_name or "all",
                 "total_seconds": round(total_seconds, 1),
                 "active_seconds": round(active_seconds, 1),
                 "productive_seconds": round(productive_seconds, 1),

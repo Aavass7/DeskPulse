@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>DeskPulse — Desktop Productivity & Activity Tracker</title>
-  <link rel="stylesheet" href="css/style.css?v=1.5" />
+  <link rel="stylesheet" href="css/style.css?v=1.6" />
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
@@ -31,6 +31,13 @@
       </div>
 
       <div class="nav-actions">
+        <div class="computer-selector-wrap">
+          <span class="device-icon">💻</span>
+          <select id="computerPicker" class="computer-select" title="Filter by Computer">
+            <option value="">All Computers</option>
+          </select>
+          <span class="this-pc-badge" id="thisPcBadge">This PC</span>
+        </div>
         <div class="date-selector">
           <button class="btn btn-secondary btn-sm" id="prevDayBtn" title="Previous Day">◀</button>
           <input type="date" id="datePicker" />
@@ -198,6 +205,7 @@
             <tr>
               <th>Time Range (From – To)</th>
               <th>Duration</th>
+              <th>Device</th>
               <th>Application</th>
               <th>Specific File / Tab Detail</th>
               <th>Category</th>
@@ -206,7 +214,7 @@
           </thead>
           <tbody id="sessionTableBody">
             <tr>
-              <td colspan="6" class="table-empty">Loading sessions...</td>
+              <td colspan="7" class="table-empty">Loading sessions...</td>
             </tr>
           </tbody>
         </table>
@@ -283,6 +291,6 @@
     </div>
   </div>
 
-  <script src="js/app.js?v=1.5"></script>
+  <script src="js/app.js?v=1.6"></script>
 </body>
 </html>

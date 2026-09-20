@@ -145,6 +145,64 @@ class TestDatabaseAndClassifier(unittest.TestCase):
         self.assertEqual(self.classifier.classify("customapp.exe", "Custom App"), "uncategorized")
 
 
+    def test_multi_computer_isolation_and_filtering(self):
+        today_str = time.strftime("%Y-%m-%d")
+
+        # Record activities for Computer A
+        for _ in range(5):
+            self.db.record_activity_tick(
+                "code.exe", "C:/code.exe", "test.py", False, "productive", 1.0,
+                computer_name="WORK-PC", user_name="Alice"
+            )
+
+        # Record activities for Computer B
+        for _ in range(3):
+            self.db.record_activity_tick(
+                "excel.exe", "C:/excel.exe", "finance.xlsx", False, "productive", 1.0,
+                computer_name="HOME-LAPTOP", user_name="Bob"
+            )
+
+        # Check get_computers
+        computers = self.db.get_computers()
+        comp_names = [c["computer_name"] for c in computers]
+        self.assertIn("WORK-PC", comp_names)
+        self.assertIn("HOME-LAPTOP", comp_names)
+
+        # Check filtered summary
+        work_summary = self.db.get_day_summary(today_str, computer_name="WORK-PC")
+        self.assertEqual(work_summary["computer_name"], "WORK-PC")
+        self.assertGreaterEqual(work_summary["productive_seconds"], 5.0)
+        self.assertEqual(len(work_summary["top_apps"]), 1)
+        self.assertEqual(work_summary["top_apps"][0]["app_name"], "code.exe")
+
+        home_summary = self.db.get_day_summary(today_str, computer_name="HOME-LAPTOP")
+        self.assertEqual(home_summary["computer_name"], "HOME-LAPTOP")
+        self.assertGreaterEqual(home_summary["productive_seconds"], 3.0)
+        self.assertEqual(len(home_summary["top_apps"]), 1)
+        self.assertEqual(home_summary["top_apps"][0]["app_name"], "excel.exe")
+
+        combined_summary = self.db.get_day_summary(today_str)
+        self.assertEqual(combined_summary["computer_name"], "all")
+        self.assertGreaterEqual(combined_summary["productive_seconds"], 8.0)
+        self.assertEqual(len(combined_summary["top_apps"]), 2)
+
+        # Check timeline filtering
+        work_timeline = self.db.get_timeline(today_str, computer_name="WORK-PC")
+        for row in work_timeline:
+            self.assertEqual(row["computer_name"], "WORK-PC")
+
+
+class TestSystemInfo(unittest.TestCase):
+    def test_identity_detection(self):
+        from tracker.system_info import get_computer_name, get_username
+        comp = get_computer_name()
+        user = get_username()
+        self.assertIsInstance(comp, str)
+        self.assertGreater(len(comp), 0)
+        self.assertIsInstance(user, str)
+        self.assertGreater(len(user), 0)
+
+
 class TestDashboardServer(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -174,6 +232,15 @@ class TestDashboardServer(unittest.TestCase):
         data = json.loads(req.read().decode("utf-8"))
         self.assertIn("is_paused", data)
         self.assertIn("today_score", data)
+        self.assertIn("computer_name", data)
+
+    def test_computers_endpoint(self):
+        req = urllib.request.urlopen(f"http://127.0.0.1:{self.port}/api/computers")
+        self.assertEqual(req.status, 200)
+        data = json.loads(req.read().decode("utf-8"))
+        self.assertIn("current_computer", data)
+        self.assertIn("computers", data)
+        self.assertIsInstance(data["computers"], list)
 
     def test_summary_and_timeline_endpoints(self):
         req = urllib.request.urlopen(f"http://127.0.0.1:{self.port}/api/summary")
@@ -202,4 +269,5 @@ class TestDashboardServer(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
 

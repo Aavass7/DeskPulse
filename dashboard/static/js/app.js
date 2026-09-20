@@ -6,6 +6,8 @@ function getLocalDateString(d = new Date()) {
 }
 
 let currentDate = getLocalDateString();
+let currentComputer = '';
+let hostComputer = '';
 let allSessions = [];
 let allRules = [];
 let livePollingInterval = null;
@@ -13,9 +15,52 @@ let livePollingInterval = null;
 document.addEventListener('DOMContentLoaded', () => {
   initDatePicker();
   initEventListeners();
+  loadComputers();
   loadData();
   startLivePolling();
 });
+
+async function loadComputers() {
+  try {
+    const res = await fetch('/api/computers');
+    if (!res.ok) return;
+    const data = await res.json();
+    hostComputer = data.current_computer || '';
+    const select = document.getElementById('computerPicker');
+    if (!select) return;
+
+    const prevVal = select.value;
+    select.innerHTML = '<option value="">All Computers</option>' + (data.computers || []).map(c => {
+      const label = c.computer_name + (c.is_current ? ' (This PC)' : '');
+      return `<option value="${escapeHtml(c.computer_name)}">${escapeHtml(label)}</option>`;
+    }).join('');
+
+    if (prevVal && [...select.options].some(o => o.value === prevVal)) {
+      select.value = prevVal;
+    } else {
+      select.value = currentComputer;
+    }
+
+    updateComputerBadge();
+  } catch (err) {
+    console.error('Failed to load computers:', err);
+  }
+}
+
+function updateComputerBadge() {
+  const badge = document.getElementById('thisPcBadge');
+  if (!badge) return;
+  if (!currentComputer) {
+    badge.textContent = hostComputer ? `This PC: ${hostComputer}` : 'All Devices';
+    badge.style.display = 'inline-block';
+  } else if (currentComputer.toLowerCase() === hostComputer.toLowerCase()) {
+    badge.textContent = 'This PC';
+    badge.style.display = 'inline-block';
+  } else {
+    badge.textContent = 'Remote PC';
+    badge.style.display = 'inline-block';
+  }
+}
 
 function initDatePicker() {
   const datePicker = document.getElementById('datePicker');
@@ -58,6 +103,18 @@ function shiftDate(offsetDays) {
 }
 
 function initEventListeners() {
+  // Computer Selector
+  const compPicker = document.getElementById('computerPicker');
+  if (compPicker) {
+    compPicker.addEventListener('change', (e) => {
+      currentComputer = e.target.value;
+      updateComputerBadge();
+      expandedApps.clear();
+      expandedAppContents.clear();
+      loadData();
+    });
+  }
+
   // Pause / Resume
   document.getElementById('pauseBtn').addEventListener('click', togglePause);
 
@@ -176,7 +233,8 @@ async function loadData() {
 
 async function loadSummary() {
   try {
-    const res = await fetch(`/api/summary?date=${currentDate}`);
+    const compParam = currentComputer ? `&computer=${encodeURIComponent(currentComputer)}` : '';
+    const res = await fetch(`/api/summary?date=${currentDate}${compParam}`);
     if (!res.ok) return;
     const data = await res.json();
     renderSummary(data);
@@ -330,7 +388,8 @@ async function fetchSubdetails(appName, containerId) {
   if (!subContainer) return;
 
   try {
-    const res = await fetch(`/api/app-details?app=${encodeURIComponent(appName)}&date=${currentDate}`);
+    const compParam = currentComputer ? `&computer=${encodeURIComponent(currentComputer)}` : '';
+    const res = await fetch(`/api/app-details?app=${encodeURIComponent(appName)}&date=${currentDate}${compParam}`);
     if (!res.ok) throw new Error('Failed to fetch details');
     const items = await res.json();
 
@@ -394,7 +453,8 @@ function renderHourlyChart(hourly) {
 
 async function loadTimeline() {
   try {
-    const res = await fetch(`/api/timeline?date=${currentDate}`);
+    const compParam = currentComputer ? `&computer=${encodeURIComponent(currentComputer)}` : '';
+    const res = await fetch(`/api/timeline?date=${currentDate}${compParam}`);
     if (!res.ok) return;
     allSessions = await res.json();
     renderTimelineBar(allSessions);
@@ -432,7 +492,7 @@ function renderTimelineBar(sessions) {
       const startTimeStr = formatTimeOnly(sess.start_time);
       const endTimeStr = formatTimeOnly(sess.end_time);
       const detailLabel = sess.detail_name || sess.window_title;
-      seg.title = `${startTimeStr} - ${endTimeStr} (${formatSeconds(sess.duration_seconds)})\n${sess.app_name}: ${detailLabel}`;
+      seg.title = `${startTimeStr} - ${endTimeStr} (${formatSeconds(sess.duration_seconds)})\n[${sess.computer_name || 'PC'}] ${sess.app_name}: ${detailLabel}`;
 
       container.appendChild(seg);
     } catch (e) {}
@@ -448,6 +508,7 @@ function filterSessionsTable() {
     const matchQuery = !query ||
       (sess.app_name && sess.app_name.toLowerCase().includes(query)) ||
       (sess.detail_name && sess.detail_name.toLowerCase().includes(query)) ||
+      (sess.computer_name && sess.computer_name.toLowerCase().includes(query)) ||
       (sess.window_title && sess.window_title.toLowerCase().includes(query));
     return matchCat && matchQuery;
   });
@@ -458,7 +519,7 @@ function filterSessionsTable() {
 function renderSessionsTable(sessions) {
   const tbody = document.getElementById('sessionTableBody');
   if (!sessions || sessions.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="6" class="table-empty">No matching activity records found.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="7" class="table-empty">No matching activity records found.</td></tr>';
     return;
   }
 
@@ -472,11 +533,13 @@ function renderSessionsTable(sessions) {
 
     const icon = sess.detail_type === 'file' ? '📁' : sess.detail_type === 'tab' ? '📑' : sess.is_afk ? '☕' : '🪟';
     const detailTitle = sess.detail_name || sess.window_title;
+    const compLabel = sess.computer_name || 'This PC';
 
     return `
       <tr>
         <td class="time-range">${startTimeStr} → ${endTimeStr}</td>
         <td class="duration-tag">${durStr}</td>
+        <td><span class="device-pill" title="Recorded on: ${escapeHtml(compLabel)} (${escapeHtml(sess.user_name || '')})">💻 ${escapeHtml(compLabel)}</span></td>
         <td class="app-tag">${escapeHtml(sess.app_name)}</td>
         <td class="detail-cell">
           <div class="detail-line">

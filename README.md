@@ -68,6 +68,11 @@ In the **Top Applications** panel:
 - Continuous 24-hour Gantt-style strip displaying your entire day at a glance.
 - 24-column hourly focus distribution showing which hours of the day you were most focused.
 
+### 5. Automatic Computer-Wise & Multi-Device Tracking
+- **Zero-Config Machine Identity**: Automatically identifies the computer hostname (e.g. `WORK-PC`, `HOME-LAPTOP`) and user without any manual setup.
+- **Multi-Device Isolation**: If running across different machines or synced folders (e.g., OneDrive), each PC logs and extends its own sessions independently with zero collision.
+- **Device Filter Selector**: View productivity analytics across **All Computers (Combined)** or filter by a specific machine using the device selector in the top navbar.
+
 ---
 
 ## 🛠 Command Line Options

@@ -8,7 +8,7 @@ import json
 import mimetypes
 import os
 import urllib.parse
-from datetime import date
+from datetime import date, datetime
 
 
 class DeskPulseRequestHandler(http.server.BaseHTTPRequestHandler):
@@ -59,22 +59,47 @@ class DeskPulseRequestHandler(http.server.BaseHTTPRequestHandler):
         if path == "/api/status":
             live_status = self.tracker.get_live_status()
             today_str = date.today().isoformat()
-            summary = self.db.get_day_summary(today_str)
+            summary = self.db.get_day_summary(today_str, computer_name=live_status.get("computer_name"))
             live_status["today_score"] = summary["productivity_score"]
             live_status["today_total_seconds"] = summary["total_seconds"]
             live_status["today_productive_seconds"] = summary["productive_seconds"]
             self._send_json(live_status)
             return
 
+        elif path == "/api/computers":
+            from tracker.system_info import get_computer_name
+            current_pc = getattr(self.tracker, "computer_name", get_computer_name())
+            computers = self.db.get_computers()
+            names = [c["computer_name"].lower() for c in computers]
+            if current_pc and current_pc.lower() not in names:
+                computers.insert(0, {
+                    "computer_name": current_pc,
+                    "user_name": getattr(self.tracker, "user_name", ""),
+                    "total_activities": 0,
+                    "total_seconds": 0.0,
+                    "first_seen_date": date.today().isoformat(),
+                    "last_seen": datetime.now().isoformat()
+                })
+            for c in computers:
+                c["is_current"] = (c["computer_name"].lower() == current_pc.lower())
+            self._send_json({"current_computer": current_pc, "computers": computers})
+            return
+
         elif path == "/api/summary":
             target_date = query.get("date", [date.today().isoformat()])[0]
-            summary = self.db.get_day_summary(target_date)
+            computer_name = query.get("computer", [None])[0]
+            if computer_name == "":
+                computer_name = None
+            summary = self.db.get_day_summary(target_date, computer_name=computer_name)
             self._send_json(summary)
             return
 
         elif path == "/api/timeline":
             target_date = query.get("date", [date.today().isoformat()])[0]
-            timeline = self.db.get_timeline(target_date)
+            computer_name = query.get("computer", [None])[0]
+            if computer_name == "":
+                computer_name = None
+            timeline = self.db.get_timeline(target_date, computer_name=computer_name)
             self._send_json(timeline)
             return
 
@@ -86,14 +111,20 @@ class DeskPulseRequestHandler(http.server.BaseHTTPRequestHandler):
         elif path == "/api/app-details":
             app_name = query.get("app", [""])[0]
             target_date = query.get("date", [date.today().isoformat()])[0]
-            details = self.db.get_app_details(app_name, target_date)
+            computer_name = query.get("computer", [None])[0]
+            if computer_name == "":
+                computer_name = None
+            details = self.db.get_app_details(app_name, target_date, computer_name=computer_name)
             self._send_json(details)
             return
 
         elif path == "/api/export":
             target_date = query.get("date", [date.today().isoformat()])[0]
-            timeline = self.db.get_timeline(target_date)
-            self._send_json({"date": target_date, "activities": timeline})
+            computer_name = query.get("computer", [None])[0]
+            if computer_name == "":
+                computer_name = None
+            timeline = self.db.get_timeline(target_date, computer_name=computer_name)
+            self._send_json({"date": target_date, "computer": computer_name or "all", "activities": timeline})
             return
 
         # 2. Static file serving
